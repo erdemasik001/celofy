@@ -1,0 +1,11 @@
+{
+  "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
+  "name": "Celofy Verifier",
+  "description": "Recompiles a contract's claimed Solidity source and attests on Celo whether the deployed bytecode matches. Each Celofy verifier is backed by a distinct Self-verified human; requests must come from a Self-verified agent and are paid with x402.",
+  "image": "",
+  "services": [],
+  "x402Support": true,
+  "active": true,
+  "registrations": [],
+  "supportedTrust": []
+}
