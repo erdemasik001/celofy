@@ -1,0 +1,39 @@
+{
+  "name": "celofy",
+  "private": true,
+  "type": "module",
+  "description": "Contract source verification where every verifier is a provably distinct human (Self Agent ID) on Celo.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "keys": "tsx scripts/keys.ts",
+    "fork": "anvil --fork-url https://forno.celo.org --chain-id 42220 --port 8545 --silent",
+    "spike:tag": "tsx scripts/spike/01-tag.ts",
+    "spike:erc8004": "tsx scripts/spike/02-erc8004.ts",
+    "spike:self": "tsx scripts/spike/03-self.ts",
+    "spike:x402": "tsx scripts/spike/04-x402.ts",
+    "spike:altana": "tsx scripts/spike/05-altana.ts",
+    "check-secrets": "tsx scripts/check-secrets.ts"
+  },
+  "dependencies": {
+    "@altananetwork/sdk": "1.2.0",
+    "@celofy/core": "workspace:*",
+    "@selfxyz/agent-sdk": "0.3.1",
+    "@x402/core": "2.32.0",
+    "@x402/evm": "2.32.0",
+    "@x402/express": "2.32.0",
+    "@x402/fetch": "2.32.0",
+    "express": "^5.3.0",
+    "viem": "^2.58.8"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

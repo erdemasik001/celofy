@@ -1,0 +1,22 @@
+# dependencies
+node_modules/
+
+# secrets: private keys, API keys, Self registration sessions
+.secrets/
+.env
+.env.*
+!.env.example
+.self/
+*.key
+*.pem
+
+# Foundry
+contracts/out/
+contracts/cache/
+contracts/broadcast/**/31337/
+
+# build / tooling
+dist/
+coverage/
+*.log
+.DS_Store
