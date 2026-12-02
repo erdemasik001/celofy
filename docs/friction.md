@@ -10,9 +10,38 @@ the relay without our ERC-8021 code. Every agent action (`execute`) is tagged `a
 `@celo/attribution-tags`' `verifyTx` reads it from inside the relayed intent and credits the
 Altana wallet (`sender`), not the relay.
 
+Confirmed on Celo Sepolia (2026-12-02): grant tx `0x759d9e9a…d357a9`, sent by the relay to the
+Orchestrator `0xcb5CEf3C…862B9`; `verifyTx` decodes the intent and finds no tag.
+
 **Impact:** session grant and revoke transactions cannot be credited to Celofy.
 **Plan:** spike 5 checks every Altana transaction with `verifyTx` and records the result. If the
 revoke must be tagged, try sending the KeyStore revoke call ourselves through an admin `execute`.
+
+## Altana wallet = the admin EOA; first grant costs about 0.64 CELO
+
+`createWallet` with a private-key signer returns the signer's own address: the EOA is upgraded in
+place (EIP-7702), no new contract address. The first `grantSession` on Celo Sepolia quoted
+0.64 S-CELO relay fee plus 0.38 S-CELO KeyStore registration value, and took 0.64 S-CELO from
+the wallet (1.00 → 0.36). It needs native CELO even when the session itself pays in USDC.
+
+## Session `execute` needs an explicit `feeToken`
+
+On Celo Sepolia a session `execute` without `feeToken` was dropped by the relay before broadcast
+("FAILED (status code 300) … counter 0 on lane …"), three times, with a fresh session key too. The
+message points at nonces; the cause was the fee token. With `feeToken: zeroAddress` (native CELO,
+which the session is allowed to spend) the same call confirmed. Spike 5 now always passes it.
+
+The relay's refusal for a call outside the allowlist says permissions "cannot be widened" and
+asks for a new session key; we use a new key whenever permissions change rather than re-granting.
+
+## A session pays relay fees only in tokens it may spend
+
+A session granted with `spend: [{ token: USDC, … }]` and no `feeToken` can pay the relay only in
+USDC, and that fee counts against the same cap. With no USDC in the wallet every session call is
+refused for fees, before the allowlist is even checked; a fee refusal must not be read as a
+permission refusal (spike 5 now treats it as inconclusive). For mainnet: pass `feeToken` at grant
+time so fees get their own daily cap (`feeSpendLimit`), and size the USDC cap for payments only.
+For x402 from a session, `x402Tokens` at grant time makes the two approvals in the same intent.
 
 ## Self replay protection vs. the x402 retry
 

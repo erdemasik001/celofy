@@ -7,12 +7,15 @@
  *   quote         cost of the grant, nothing sent
  *   grant         session: USDC cap 0.05/day, allowlist = [USDC], expiry 1 hour
  *   execute       session pays 0.01 USDC to the deployer key: must succeed, must carry our tag
+ *                 (--approve-only: USDC.approve(deployer, 0) instead; needs no USDC balance)
  *   denied        session calls a target outside the allowlist: must be refused
  *   revoke        admin revokes the session
  *   after-revoke  the same execute again: must be refused
  *
  *   pnpm spike:altana <step> --sepolia     Celo Sepolia (Altana testnet relay)
  *   pnpm spike:altana <step> --send        Celo mainnet
+ *   options: --session-key <name>         session key (default requester-session). Re-granting
+ *                                         an existing key does not widen its permissions.
  *
  * Altana cannot run on the local fork: its relay only serves real chains.
  */
@@ -40,8 +43,8 @@ import {
   secretsDir,
   type Target,
 } from "@celofy/core";
-import { encodeFunctionData, erc20Abi, type Address, type Hex } from "viem";
-import { banner, parseTarget, run } from "../lib/cli.js";
+import { encodeFunctionData, erc20Abi, zeroAddress, type Address, type Hex } from "viem";
+import { banner, flag, parseTarget, run } from "../lib/cli.js";
 import { recordEvidence } from "../lib/evidence.js";
 
 const USDC: Record<Exclude<Target, "fork">, Address> = {
@@ -73,7 +76,7 @@ async function main(): Promise<void> {
   const code = attributionCode(target);
   const pub = createCeloPublicClient(target);
   const admin = signerFromPrivateKey(loadPrivateKey("requester-admin"));
-  const sessionSigner = signerFromPrivateKey(loadPrivateKey("requester-session"));
+  const sessionSigner = signerFromPrivateKey(loadPrivateKey(flag("session-key") ?? "requester-session"));
   const payee = loadAccount("deployer").address;
   const usdc = USDC[target];
   const link = (h: Hex) => (target === "celo" ? celoscanTx(h) : h);
@@ -82,6 +85,7 @@ async function main(): Promise<void> {
     calls: [{ to: usdc }],
     spend: [{ token: usdc, limit: CAP, period: "day" as const }],
   };
+  const usdcApprove = { to: usdc, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [payee, 0n] }) };
   const usdcPayment = { to: usdc, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [payee, PAYMENT] }) };
 
   const reportTags = async (label: string, hash: Hex | undefined, walletAddress: Address) => {
@@ -113,6 +117,8 @@ async function main(): Promise<void> {
         permissions,
         expiry: Math.floor(Date.now() / 1000) + 3600,
         sessionSigner,
+        // Relay fees from the session in native CELO, under their own daily cap, not out of the USDC cap.
+        feeToken: zeroAddress,
       });
       const network = target === "celo" ? CELO : CELO_SEPOLIA;
       for (const line of quote.lines) console.log(formatQuoteLine(line, network));
@@ -127,6 +133,8 @@ async function main(): Promise<void> {
         permissions,
         expiry: Math.floor(Date.now() / 1000) + 3600,
         sessionSigner,
+        // Relay fees from the session in native CELO, under their own daily cap, not out of the USDC cap.
+        feeToken: zeroAddress,
       });
       console.log(`status     ${result.status}, keyId ${result.keyId}`);
       saveState(target, { ...state, session: serializeSession(result), grantTx: result.transactionHash });
@@ -146,17 +154,22 @@ async function main(): Promise<void> {
       const state = loadState(target);
       if (!state.session) throw new ConfigError('No session yet. Run "grant" first.');
       const session = deserializeSession(state.session, sessionSigner);
-      const call = step === "denied" ? { to: payee, value: 0n, data: "0x" as Hex } : usdcPayment;
+      const call =
+        step === "denied"
+          ? { to: payee, value: 0n, data: "0x" as Hex }
+          : process.argv.includes("--approve-only")
+            ? usdcApprove
+            : usdcPayment;
       const expectOk = step === "execute";
       try {
-        const result = await client.execute({ session, calls: [call] });
+        const result = await client.execute({ session, calls: [call], feeToken: zeroAddress });
         console.log(`status     ${result.status}`);
         if (result.status === "CONFIRMED") {
           const check = await reportTags(step, result.transactionHash, state.walletAddress);
           if (!expectOk) throw new Error(`Expected the relay or account to refuse this call, but it executed.`);
           recordEvidence(target, {
             step: "P0 spike 5",
-            claim: `Session execute: 0.01 USDC to ${payee}; tag ${check?.ok ? "present and credited to the Altana wallet" : "MISSING"}`,
+            claim: `Session execute: ${call === usdcApprove ? "USDC.approve(deployer, 0)" : `0.01 USDC to ${payee}`}; tag ${check?.ok ? "present and credited to the Altana wallet" : "MISSING"}`,
             tx: result.transactionHash,
             command: "pnpm spike:altana execute --send",
           });
@@ -167,7 +180,12 @@ async function main(): Promise<void> {
         console.log(`refused    ✓ (${result.status})`);
       } catch (err) {
         if (expectOk) throw err;
-        console.log(`refused    ✓ ${(err as Error).message.split("\n")[0]}`);
+        const message = (err as Error).message.split("\n")[0] ?? "";
+        // A fee shortfall is refused before the permission check ever runs: it proves nothing.
+        if (/relay fee|holds none of the tokens|insufficient|not enough/i.test(message)) {
+          throw new Error(`Inconclusive: refused for funds, not permissions. ${message}`);
+        }
+        console.log(`refused    ✓ ${message}`);
       }
       return;
     }

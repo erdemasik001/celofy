@@ -44,14 +44,17 @@ The requester must sign Self headers on **every** attempt; see `docs/friction.md
 |---|---|---|
 | Attestations, ERC-8004 registrations, deployments | viem wallet from the factory | yes (`withAttribution`) |
 | Altana `execute` | Altana relay, intent signed by our session | yes (`altana,<code>`), credited to the Altana wallet |
-| Altana `grantSession` / `revokeSession` | Altana relay | no, as of SDK 1.2.0 (to be confirmed by spike 5) |
+| Altana `grantSession` / `revokeSession` | Altana relay | no, as of SDK 1.2.0 (confirmed on Celo Sepolia) |
 | x402 settlement | Celo facilitator | no (facilitator does not emit tags yet); PayTo addresses go in the Loops form |
 
 ## Phase 0 decisions
 
 ### D1: requester identity
 
-Open. Spike 5 (Altana) and spike 3 (Self) run first. Options:
+Open. Known so far: an Altana wallet created from a private-key signer *is* that signer's EOA
+(EIP-7702), so the Altana wallet address equals the admin key's address. Self's `wallet-free` and
+`linked` modes generate a new agent key, so with those modes the Self agent and the Altana wallet
+are different addresses. Options:
 (a) the Self registration binds directly to the Altana smart wallet (`smartwallet` / `linked` mode,
 SDK only); (b) the Self agent is a separate EOA that signs requests while the Altana wallet pays,
 linked through ERC-8004 `setAgentWallet` and a service-side "payer == registered agent wallet" check.
